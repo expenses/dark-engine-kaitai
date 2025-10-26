@@ -1,37 +1,8 @@
 use std::collections::HashMap;
 
-fn read_u32(bytes: &mut &[u8]) -> u32 {
-    let int = <[u8; 4]>::try_from(&bytes[..4]).unwrap();
-    *bytes = &bytes[4..];
-    u32::from_le_bytes(int)
-}
-
-fn read_u16(bytes: &mut &[u8]) -> u16 {
-    let int = <[u8; 2]>::try_from(&bytes[..2]).unwrap();
-    *bytes = &bytes[2..];
-    u16::from_le_bytes(int)
-}
-
-fn read_i32(bytes: &mut &[u8]) -> i32 {
-    let int = <[u8; 4]>::try_from(&bytes[..4]).unwrap();
-    *bytes = &bytes[4..];
-    i32::from_le_bytes(int)
-}
-
-fn read_f32(bytes: &mut &[u8]) -> f32 {
-    let int = <[u8; 4]>::try_from(&bytes[..4]).unwrap();
-    *bytes = &bytes[4..];
-    f32::from_le_bytes(int)
-}
-
-fn read_u8(bytes: &mut &[u8]) -> u8 {
-    let byte = bytes[0];
-    *bytes = &bytes[1..];
-    byte
-}
-
-#[derive(Debug)]
-struct CellHeader {
+#[repr(C, packed)]
+#[derive(Debug, serde::Serialize)]
+struct LGWRCellHeader {
     num_vertices: u8,
     num_polys: u8,
     num_render_polys: u8,
@@ -43,73 +14,91 @@ struct CellHeader {
     num_vlist: u16,
     num_anim_lights: u8,
     motion_index: u8,
-    sphere_center: [f32; 3],
+    sphere_center: [f32;3],
     sphere_radius: f32,
 }
 
-fn read_cell_header(bytes: &mut &[u8]) -> CellHeader {
-    CellHeader {
-        num_vertices: read_u8(bytes),
-        num_polys: read_u8(bytes),
-        num_render_polys: read_u8(bytes),
-        num_portal_polys: read_u8(bytes),
-        num_planes: read_u8(bytes),
-        medium: read_u8(bytes),
-        flags_: read_u8(bytes),
-        portal_vertex_list: read_i32(bytes),
-        num_vlist: read_u16(bytes),
-        num_anim_lights: read_u8(bytes),
-        motion_index: read_u8(bytes),
-        sphere_center: [read_f32(bytes), read_f32(bytes), read_f32(bytes)],
-        sphere_radius: read_f32(bytes),
-    }
-}
-
-#[derive(Debug)]
+#[repr(C, packed)]
+#[derive(Debug, serde::Serialize)]
 struct Plane {
     normal: [f32; 3],
     distance: f32,
 }
 
-#[derive(Debug)]
-struct Cell<'a> {
-    header: CellHeader,
-    vertices: Vec<[f32; 3]>,
-    polys: Vec<Poly>,
-    render_polys: Vec<RenderPoly>,
-    indices: &'a [u8],
+type LGVector = [f32;3];
+
+#[derive(Debug, serde::Serialize)]
+struct Cell {
+    header: LGWRCellHeader,
+    vertices: Vec<LGVector>,
+    polys: Vec<LGWRPoly>,
+    render_polys: Vec<LGWRRenderPoly>,
+    indices: Vec<u8>,
     planes: Vec<Plane>,
+    anim_lights: Vec<u16>,
+    light_list: Vec<LGWRLightMapInfo>,
+    lightmaps: Vec<Vec<u8>>,
+    light_indices: Vec<u16>
 }
 
-fn read_cell<'a>(bytes: &mut &'a [u8]) -> Cell<'a> {
-    let header = read_cell_header(bytes);
+#[repr(C, packed)]
+#[derive(Debug, serde::Serialize)]
+struct LGWRLightMapInfo {
+    u_base: i16,
+    v_base: i16,
+    padded_width: i16,
+    height: u8,
+    width: u8,
+    data_ptr: u32,           
+    dynamic_light_ptr: u32, 
+    anim_light_bitmask: u32,
+}
+
+fn read_cell(bytes: &mut &[u8]) -> Cell {
+    let header: LGWRCellHeader = read(bytes);
+    let vertices= (0..header.num_vertices)
+        .map(|_| read(bytes))
+        .collect();
+    let polys = (0..header.num_polys).map(|_| read(bytes)).collect();
+    let render_polys = (0..header.num_render_polys)
+        .map(|_| read(bytes))
+        .collect();
+    let num_indices = read::<u32>(bytes);
+    let indices = (0..num_indices).map(|_| read(bytes)).collect();
+    let planes = (0..header.num_planes)
+        .map(|_| read(bytes))
+        .collect();
+    let anim_lights = (0..header.num_anim_lights).map(|_| read(bytes)).collect();
+    let light_list: Vec<LGWRLightMapInfo> = (0..header.num_render_polys).map(|_| {
+        let lightmapinfo:LGWRLightMapInfo = read(bytes);
+        assert_eq!({lightmapinfo.dynamic_light_ptr}, 0);
+        assert_eq!({lightmapinfo.padded_width}, lightmapinfo.width as i16);
+        if lightmapinfo.anim_light_bitmask != 0 {
+            //dbg!(lightmapinfo.anim_light_bitmask);
+        }
+        lightmapinfo
+    }).collect();
+    
     Cell {
-        vertices: (0..header.num_vertices)
-            .map(|_| [read_f32(bytes), read_f32(bytes), read_f32(bytes)])
-            .collect(),
-        polys: (0..header.num_polys).map(|_| read_poly(bytes)).collect(),
-        render_polys: (0..header.num_render_polys)
-            .map(|_| read_render_poly(bytes))
-            .collect(),
-        indices: {
-            let index_count = read_u32(bytes);
-            dbg!(index_count);
-            let indices = &bytes[..index_count as usize];
-            //dbg!(indices);
-            indices //read_u32(bytes) as usize
-        },
-        planes: (0..header.num_planes)
-            .map(|_| Plane {
-                normal: [read_f32(bytes), read_f32(bytes), read_f32(bytes)],
-                distance: read_f32(bytes),
-            })
-            .collect(),
+        vertices,
+        polys,
+        render_polys,
+        indices,
+        planes,
+        anim_lights,
+        lightmaps: light_list.iter().map(|list| {
+            let count = 1 + list.anim_light_bitmask.count_ones();
+            (0..count as u32*list.width as u32*list.height as u32).map(|_| read(bytes)).collect()
+        }).collect(),
+        light_list,
         header,
+        light_indices: (0..read::<i32>(bytes)).map(|_| read(bytes)).collect(),
     }
 }
 
-#[derive(Debug)]
-struct Poly {
+#[repr(C, packed)]
+#[derive(Debug, serde::Serialize)]
+struct LGWRPoly {
     flags_: u8,
     num_vertices: u8,
     planeid: u8,
@@ -119,45 +108,30 @@ struct Poly {
     padding: u8,
 }
 
-fn read_poly(bytes: &mut &[u8]) -> Poly {
-    Poly {
-        flags_: read_u8(bytes),
-        num_vertices: read_u8(bytes),
-        planeid: read_u8(bytes),
-        clut_id: read_u8(bytes),
-        destination: read_u16(bytes),
-        motion_index: read_u8(bytes),
-        padding: read_u8(bytes),
-    }
+fn read<T>(bytes: &mut &[u8]) -> T {
+    let mut v = unsafe { std::mem::MaybeUninit::uninit().assume_init() };
+    unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), &mut v as *mut T as *mut u8, std::mem::size_of::<T>());
+        }
+        *bytes = &bytes[std::mem::size_of::<T>()..];
+        v
 }
 
-#[derive(Debug)]
-struct RenderPoly {
-    tex_u: [f32; 3],
-    tex_v: [f32; 3],
+#[repr(C, packed)]
+#[derive(Debug, serde::Serialize)]
+struct LGWRRenderPoly {
+    tex_u: LGVector,
+    tex_v: LGVector,
     u_base: u16,
     v_base: u16,
     texture_id: u8,
     texture_anchor: u8,
     cached_surface: u16,
     texture_mag: f32,
-    center: [f32; 3],
+    center: LGVector,
 }
 
-fn read_render_poly(bytes: &mut &[u8]) -> RenderPoly {
-    RenderPoly {
-        tex_u: [read_f32(bytes), read_f32(bytes), read_f32(bytes)],
-        tex_v: [read_f32(bytes), read_f32(bytes), read_f32(bytes)],
-        u_base: read_u16(bytes),
-        v_base: read_u16(bytes),
-        texture_id: read_u8(bytes),
-        texture_anchor: read_u8(bytes),
-        cached_surface: read_u16(bytes),
-        texture_mag: read_f32(bytes),
-        center: [read_f32(bytes), read_f32(bytes), read_f32(bytes)],
-    }
-}
-
+#[repr(C, packed)]
 #[derive(Debug)]
 struct Version {
     major: u32,
@@ -165,10 +139,7 @@ struct Version {
 }
 
 fn read_version(bytes: &mut &[u8]) -> Version {
-    Version {
-        major: read_u32(bytes),
-        minor: read_u32(bytes),
-    }
+    read(bytes)
 }
 
 fn read_string<'a>(bytes: &mut &'a [u8], length: usize) -> &'a str {
@@ -187,48 +158,46 @@ fn main() {
     let filebytes = std::fs::read(filename).unwrap();
     let mut bytes = &filebytes[..];
 
-    let offset = read_u32(&mut bytes);
-    let version = read_version(&mut bytes);
+    let offset: u32 = read(&mut bytes);
+    let version: Version = read(&mut bytes);
 
-    //dbg!(&offset, version);
+    dbg!(&offset, version);
 
     bytes = &bytes[256..];
 
-    let deadbeef = read_u32(&mut bytes);
+    let deadbeef:u32 = read(&mut bytes);
     assert_eq!(deadbeef, 0xefbeadde_u32);
 
     let mut bytes = &filebytes[offset as usize..];
 
-    let toc_count = read_u32(&mut bytes);
+    let toc_count:u32 = read(&mut bytes);
     //dbg!(toc_count);
 
     let mut set = HashMap::new();
 
     for _ in 0..toc_count {
         let name = read_string(&mut bytes, 12);
-        let offset = read_u32(&mut bytes);
-        let size = read_u32(&mut bytes);
+        let offset: u32 = read(&mut bytes);
+        let size: u32 = read(&mut bytes);
 
         let mut bytes = &filebytes[offset as usize..];
         let _chunk_name = read_string(&mut bytes, 12);
 
-        let _version = read_version(&mut bytes);
-        let _pad = read_u32(&mut bytes);
+        let version = read_version(&mut bytes);
+        let _pad: u32 = read(&mut bytes);
 
         let data = &bytes[..size as usize];
 
-        set.insert(name, data);
+        set.insert(name, (data, version));
     }
 
-    let wr = set["WR"];
+    let (wr, version) = &set["WR"];
     let mut bytes = &wr[..];
-    let data_size = read_u32(&mut bytes);
-    let cell_count = read_u32(&mut bytes);
+    dbg!(version);
+    let data_size: u32 = read(&mut bytes);
+    let cell_count: u32 = read(&mut bytes);
     dbg!(cell_count);
 
-    for cell in 0..cell_count {
-        dbg!(&read_cell(&mut bytes));
-    }
-
-    //dbg!(data_size, cell_count);
+    let cells: Vec<Cell> = (0..cell_count).map(|_| read_cell(&mut bytes)).collect();
+    serde_json::to_writer(std::fs::File::create("dump.json").unwrap(), &cells);
 }
