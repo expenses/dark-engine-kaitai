@@ -10,27 +10,30 @@ seq:
     type: u4
   - id: version
     type: version
-  - id: unused
-    size: 256
-  - id: magic
-    contents: [0xde, 0xad, 0xbe, 0xef]
-  - id: contents
-    size: offset - (_io.pos)
-  - id: num_entries
-    type: u4
-  - id: entries
-    type: entry
-    repeat: expr
-    repeat-expr: num_entries
+instances:
+  toc:
+    pos: offset
+    type: toc
+  entries:
+    value: toc.entries
+  
 
 types:
+  toc:
+    seq:
+      - id: num_entries
+        type: u4
+      - id: entries
+        type: entry
+        repeat: expr
+        repeat-expr: num_entries
+
   entry:
     seq:
       - id: name
-        type: str
+        type: strz
         encoding: ASCII
         size: 12
-        terminator: 0
       - id: offset
         type: u4
       - id: size
@@ -40,13 +43,17 @@ types:
         io: _root._io
         pos: offset
         type: section(size)
+      version:
+        value: section.version
+      properties:
+        value: section.property_content.properties
+        if: name.substring(0,2) == 'P$'
   str16:
     seq:
       - id: str
-        type: str
+        type: strz
         encoding: ASCII
         size: 16
-        terminator: 0
   version:
     seq:
       - id: major
@@ -55,22 +62,17 @@ types:
         type: u4
   section:
     params:
-      - id: size
+      - id: content_size
         type: u4
     seq:
       - id: name
-        type: str
+        type: strz
         encoding: ASCII
         size: 12
-        terminator: 0
       - id: version
         type: version
       - id: pad
         type: u4
-      - id: property_section
-        type: property_section(name.substring(2,12))
-        if: name.substring(0,2) == 'P$'
-        size: size
       - id: content
         if: name.substring(0,2) != 'P$'
         type:
@@ -83,15 +85,19 @@ types:
             '"FAMILY"': family_section
             '"OBJ_MAP"': object_map_section
             #'"MultiBrush"': multibrush_section
-        size: size
+        size: content_size
+      - id: property_content
+        type: property_section(name.substring(2,12))
+        if: name.substring(0,2) == 'P$'
+        size: content_size
   ai_section:
     seq:
-      - id: num_values
+      - id: num_fields
         type: u4
       - id: fields
         type: ai_field
         repeat: expr
-        repeat-expr: num_values
+        repeat-expr: num_fields
       - id: unknown
         type: u4
   ai_field:
@@ -106,11 +112,10 @@ types:
         type: u4
       - id: num_strings
         type: u4
-      - id: str
-        type: str
+      - id: strings
+        type: strz
         size: string_size
         encoding: ASCII
-        terminator: 0
         repeat: expr
         repeat-expr: num_strings
   room_eax_section:
@@ -190,16 +195,28 @@ types:
             '"StackCoun"': s4
             '"HasRefs"': b32
             '"AnimLight"': anim_light_property
+            '"QBName"': varstr
+            '"UseMsg"': varstr
+            '"RepConten"': rep_content_property
+            '"RepHacked"': rep_content_property
+            '"HackText"': varstr
         size: size
   varstr:
     seq:
       - id: size
         type: u4
       - id: str
-        type: str
+        type: strz
         size: size
         encoding: ASCII
-        terminator: 0
+  rep_content_property:
+    seq:
+      - id: name
+        type: strz
+        size: 64
+        encoding: ASCII
+        repeat: expr
+        repeat-expr: 6
   anim_light_property:
     seq:
       - id: unknown1
@@ -239,9 +256,8 @@ types:
   scripts_property:
     seq:
       - id: scripts
-        type: str
+        type: strz
         size: 32
-        terminator: 0
         encoding: ASCII
         repeat: expr
         repeat-expr: 4
@@ -291,9 +307,8 @@ types:
       - id: value
         type: u4
       - id: tags
-        type: str
+        type: strz
         size: 252
-        terminator: 0
         encoding: ASCII
   position_property:
     seq:
@@ -320,11 +335,9 @@ types:
   speech_voice_property:
     seq:
       - id: label
-        type: str
+        type: strz
         size: 16
-        terminator: 0
         encoding: ASCII
-        
   particle_group_property:
     seq:
       - id: unknown1
@@ -367,15 +380,13 @@ types:
       - id: flags
         type: u4
       - id: schema
-        type: str
+        type: strz
         encoding: ASCII
         size: 16
-        terminator: 0
       - id: aux
-        type: str
+        type: strz
         encoding: ASCII
         size: 16
-        terminator: 0
         repeat: expr
         repeat-expr: 2
   spotlight_property:
@@ -395,10 +406,9 @@ types:
       - id: num_families
         type: u4
       - id: families
-        type: str
+        type: strz
         size: 16
         encoding: ASCII
-        terminator: 0
         repeat: expr
         repeat-expr: num_families
       - id: textures
@@ -414,10 +424,9 @@ types:
       - id: pad
         type: u2
       - id: name
-        type: str
+        type: strz
         size: 16
         encoding: ASCII
-        terminator: 0
   wr_section:
     params:
       - id: is_rgb
