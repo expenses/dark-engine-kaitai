@@ -15,23 +15,22 @@ position_properties = None
 objects = {}
 
 for i, entry in enumerate(file.entries):
-    section = entry.section
     if (
-        not section.name.startswith("AI_")
-        and not section.name.startswith("L$")
-        and not section.name.startswith("LD$")
+        not entry.name.startswith("AI_")
+        and not entry.name.startswith("L$")
+        and not entry.name.startswith("LD$")
     ):
-        print(i, section.name)
-    if hasattr(section, "content"):
-        if type(section.content) is ThiefMis.WrSection:
-            wr_section = section.content
-        elif type(section.content) is ThiefMis.TxListSection:
-            txlist_section = section.content
-    if hasattr(section, "property_section"):
-        for prop in section.property_section.properties:
+        print(i, entry.name)
+    if hasattr(entry.section, "content"):
+        if type(entry.section.content) is ThiefMis.WrSection:
+            wr_section = entry.section.content
+        elif type(entry.section.content) is ThiefMis.TxListSection:
+            txlist_section = entry.section.content
+    if entry.properties != None:
+        for prop in entry.properties:
             if not prop.id in objects:
                 objects[prop.id] = {}
-            objects[prop.id][section.name[2::]] = prop.value
+            objects[prop.id][entry.name[2::]] = prop.value
 
 stage = Usd.Stage.CreateNew("stage.usdc")
 UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
@@ -52,22 +51,49 @@ for id, object in objects.items():
     if not "Position" in object:
         continue
     position = object["Position"]
-    for key in list(object.keys()):
-        if (
-            key.startswith("Phys")
-            or key.startswith("AI")
-            or key == "Position"
-            or key == "Collision"
-            or key == "StTweqJoi"
-        ):
-            del object[key]
+
     name = "object"
+    if "Light" in object:
+        name = "light"
     if "SymName" in object:
-        name = object["SymName"].str
+        name += "_" + object["SymName"].str.replace(" ", "_").replace("-", "_").replace(
+            "#", "_"
+        ).replace(".", "_")
+    if "QBName" in object:
+        name += "_" + object["QBName"].str.replace(" ", "_").replace("-", "_").replace(
+            "#", "_"
+        ).replace(".", "_")
+    # scale = object["Scale"]
+    d = [
+        "Position",
+        "QBVal",
+        "Logs1",
+        "Scripts",
+        "EcoType",
+        "DelayTime",
+        "Immobile",
+        "Z-Bias",
+        "HasRefs",
+        "CretPose",
+        "QBName",
+        "Collision",
+        "PhysType",
+        "PhysState",
+        "Scale",
+        "Ecology",
+        "PhysDims",
+        "PhysContr",
+        "PhysAttr",
+        "RenderTyp",
+    ]
+    for key in d:
+        if key in object:
+            del object[key]
+    if object != {}:
+        print(name, object)
     if "Light" in object:
         l = object["Light"]
-        # print(l.brightness, vec_to_list(l.offset), l.radius)
-        prim = UsdLux.SphereLight.Define(stage, f"/lights/light_{id}")
+        prim = UsdLux.SphereLight.Define(stage, f"/lights/{name}_{id}")
         prim.CreateIntensityAttr(l.brightness)
         del object["Light"]
         if "Spotlight" in object:
@@ -84,7 +110,7 @@ for id, object in objects.items():
             print(id)
     else:
         # continue
-        prim = UsdGeom.Xform.Define(stage, f"/objects/object_{id}")
+        prim = UsdGeom.Xform.Define(stage, f"/objects/{name}_{id}")
     prim.AddTranslateOp().Set(tuple(vec_to_list(position.position)))
     prim.AddRotateXYZOp().Set(tuple(ang_to_np(position.facing)))
     if "Collision" in object:
@@ -95,23 +121,6 @@ for id, object in objects.items():
         del object["DonorType"]
     if "RenderTyp" in object:
         del object["RenderTyp"]
-
-    if object != {}:
-        pass  # print(object)
-    """
-    elif x.id in light_colors:
-        li = UsdLux.SphereLight.Define(stage, f"/colored_lights/{name}_{x.id}")
-        li.CreateIntensityAttr().Set(50/100)
-        li.AddTranslateOp().Set(vec_to_list(x.value.position))
-        #print(light_colors[x.id].hue, light_colors[x.id].saturation)
-    elif x.id in spotlights:
-        li = UsdLux.SphereLight.Define(stage, f"/spotlights/{name}_{x.id}")
-        li.CreateIntensityAttr().Set(50/100)
-        li.AddTranslateOp().Set(vec_to_list(x.value.position))
-    else:
-        xform =UsdGeom.Xform.Define(stage, f"/objects/{name}_{x.id}")
-        xform.AddTranslateOp().Set(vec_to_list(x.value.position))
-    """
 
 images = {}
 fam_dirs = os.listdir("fam")
@@ -125,13 +134,12 @@ for i, texture in enumerate(txlist_section.textures):
 
     files = os.listdir(f"fam/{family}")
     files = dict((file.lower(), file) for file in files)
-    # print(family, texture.name)
     path = f"fam/{family}/{files[f'{texture.name.lower()}.pcx']}"
     pcx = Pcx.from_file(path)
 
     images[i] = (
         f"fam/{family}/{files[f'{texture.name.lower()}.pcx'][:-4]}.png",
-        (pcx.max_x_position + 1, pcx.max_y_position + 1),
+        (pcx.hdr.img_x_max + 1, pcx.hdr.img_y_max + 1),
     )
 
 materials = {}
@@ -185,16 +193,8 @@ def handle(anchor, render_poly, point, image_size):
 
     u_base = render_poly.u_base / (16.0 * 256.0) * u_scale
     v_base = render_poly.v_base / (16.0 * 256.0) * v_scale
-    # print(render_poly.u_base/4096, render_poly.v_base/4096)
 
     delta = vec_to_list(point) - vec_to_list(anchor)
-
-    tex = txlist_section.textures[render_poly.texture_id]
-
-    if tex.name == "b06":
-        # print(render_poly.texture_id)
-        # print(txlist_section.families[tex.])
-        print(render_poly.u_base / 4096, render_poly.v_base / 4096, u_scale, v_scale)
 
     return [
         (np.dot(delta, u) + render_poly.u_base / 4096),
@@ -224,7 +224,6 @@ for i, cell in enumerate(wr_section.cells):
             if len(vertices) > 0:
                 tex = txlist_section.textures[last_texture_id]
                 family = txlist_section.families[tex.family_id - 1]
-                # print(tex,family)
                 prim = UsdGeom.Mesh.Define(stage, f"/cells/mesh_{num_meshes}")
                 UsdShade.MaterialBindingAPI(prim).Bind(materials[last_texture_id])
                 prim.CreateFaceVertexIndicesAttr().Set(indices)
@@ -250,5 +249,4 @@ for i, cell in enumerate(wr_section.cells):
             vertices.append(vec_to_list(p))
         num_vertices.append(poly.num_vertices)
 
-# print(wr_section._parent.version.major, wr_section._parent.version.minor)
 stage.Save()
