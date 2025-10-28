@@ -45,6 +45,47 @@ class ThiefMis(KaitaiStruct):
             self.entries[i]._fetch_instances()
 
 
+    class AiField(KaitaiStruct):
+        def __init__(self, _io, _parent=None, _root=None):
+            super(ThiefMis.AiField, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._read()
+
+        def _read(self):
+            self.str = ThiefMis.Varstr(self._io, self, self._root)
+            self.unknown = self._io.read_bytes(20)
+
+
+        def _fetch_instances(self):
+            pass
+            self.str._fetch_instances()
+
+
+    class AiSection(KaitaiStruct):
+        def __init__(self, _io, _parent=None, _root=None):
+            super(ThiefMis.AiSection, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._read()
+
+        def _read(self):
+            self.num_values = self._io.read_u4le()
+            self.fields = []
+            for i in range(self.num_values):
+                self.fields.append(ThiefMis.AiField(self._io, self, self._root))
+
+            self.unknown = self._io.read_u4le()
+
+
+        def _fetch_instances(self):
+            pass
+            for i in range(len(self.fields)):
+                pass
+                self.fields[i]._fetch_instances()
+
+
+
     class AmbientHaProperty(KaitaiStruct):
         def __init__(self, _io, _parent=None, _root=None):
             super(ThiefMis.AmbientHaProperty, self).__init__(_io)
@@ -81,8 +122,6 @@ class ThiefMis(KaitaiStruct):
             self.unknown1 = self._io.read_s4le()
             self.offset = ThiefMis.Vec3(self._io, self, self._root)
             self.unknown2 = self._io.read_bytes(4)
-            if not self.unknown2 == b"\x00\x00\x00\x00":
-                raise kaitaistruct.ValidationNotEqualError(b"\x00\x00\x00\x00", self.unknown2, self._io, u"/types/anim_light_property/seq/2")
             self.cellindex = self._io.read_s2le()
             self.hitcells = self._io.read_s2le()
             self.lightnum = self._io.read_s2le()
@@ -105,10 +144,11 @@ class ThiefMis(KaitaiStruct):
 
 
     class Cell(KaitaiStruct):
-        def __init__(self, _io, _parent=None, _root=None):
+        def __init__(self, is_rgb, _io, _parent=None, _root=None):
             super(ThiefMis.Cell, self).__init__(_io)
             self._parent = _parent
             self._root = _root
+            self.is_rgb = is_rgb
             self._read()
 
         def _read(self):
@@ -144,7 +184,7 @@ class ThiefMis(KaitaiStruct):
 
             self.lightmaps = []
             for i in range(self.header.num_render_polys):
-                self.lightmaps.append(ThiefMis.Lightmap(self.light_list[i], self._io, self, self._root))
+                self.lightmaps.append(ThiefMis.Lightmap(self.light_list[i], self.is_rgb, self._io, self, self._root))
 
             self.num_light_indices = self._io.read_u4le()
             self.light_indices = []
@@ -284,6 +324,29 @@ class ThiefMis(KaitaiStruct):
             pass
 
 
+    class FamilySection(KaitaiStruct):
+        def __init__(self, _io, _parent=None, _root=None):
+            super(ThiefMis.FamilySection, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._read()
+
+        def _read(self):
+            self.string_size = self._io.read_u4le()
+            self.num_strings = self._io.read_u4le()
+            self.str = []
+            for i in range(self.num_strings):
+                self.str.append((KaitaiStream.bytes_terminate(self._io.read_bytes(self.string_size), 0, False)).decode(u"ASCII"))
+
+
+
+        def _fetch_instances(self):
+            pass
+            for i in range(len(self.str)):
+                pass
+
+
+
     class LightColProperty(KaitaiStruct):
         def __init__(self, _io, _parent=None, _root=None):
             super(ThiefMis.LightColProperty, self).__init__(_io)
@@ -319,18 +382,25 @@ class ThiefMis(KaitaiStruct):
 
 
     class Lightmap(KaitaiStruct):
-        def __init__(self, light, _io, _parent=None, _root=None):
+        def __init__(self, light, is_rgb, _io, _parent=None, _root=None):
             super(ThiefMis.Lightmap, self).__init__(_io)
             self._parent = _parent
             self._root = _root
             self.light = light
+            self.is_rgb = is_rgb
             self._read()
 
         def _read(self):
             self.num_lights = ThiefMis.Popcount(self.light.anim_light_bitmask, self._io, self, self._root)
             self.data = []
             for i in range((self.light.width * self.light.height) * (1 + self.num_lights.c)):
-                self.data.append(self._io.read_u1())
+                _on = self.is_rgb
+                if _on == False:
+                    pass
+                    self.data.append(self._io.read_u1())
+                elif _on == True:
+                    pass
+                    self.data.append(self._io.read_u2le())
 
 
 
@@ -339,6 +409,11 @@ class ThiefMis(KaitaiStruct):
             self.num_lights._fetch_instances()
             for i in range(len(self.data)):
                 pass
+                _on = self.is_rgb
+                if _on == False:
+                    pass
+                elif _on == True:
+                    pass
 
 
 
@@ -378,6 +453,67 @@ class ThiefMis(KaitaiStruct):
 
         def _fetch_instances(self):
             pass
+
+
+    class MultibrushSection(KaitaiStruct):
+        def __init__(self, _io, _parent=None, _root=None):
+            super(ThiefMis.MultibrushSection, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._read()
+
+        def _read(self):
+            self.len = self._io.read_u4le()
+            self.a = ThiefMis.Varstr(self._io, self, self._root)
+            self.b = self._io.read_u4le()
+            self.c = ThiefMis.Varstr(self._io, self, self._root)
+
+
+        def _fetch_instances(self):
+            pass
+            self.a._fetch_instances()
+            self.c._fetch_instances()
+
+
+    class Obj(KaitaiStruct):
+        def __init__(self, _io, _parent=None, _root=None):
+            super(ThiefMis.Obj, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._read()
+
+        def _read(self):
+            self.id = self._io.read_s4le()
+            self.name = ThiefMis.Varstr(self._io, self, self._root)
+
+
+        def _fetch_instances(self):
+            pass
+            self.name._fetch_instances()
+
+
+    class ObjectMapSection(KaitaiStruct):
+        def __init__(self, _io, _parent=None, _root=None):
+            super(ThiefMis.ObjectMapSection, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._read()
+
+        def _read(self):
+            self.objects = []
+            i = 0
+            while not self._io.is_eof():
+                self.objects.append(ThiefMis.Obj(self._io, self, self._root))
+                i += 1
+
+
+
+        def _fetch_instances(self):
+            pass
+            for i in range(len(self.objects)):
+                pass
+                self.objects[i]._fetch_instances()
+
 
 
     class ParticleGroupProperty(KaitaiStruct):
@@ -867,6 +1003,28 @@ class ThiefMis(KaitaiStruct):
             self.center._fetch_instances()
 
 
+    class RoomEaxSection(KaitaiStruct):
+        def __init__(self, _io, _parent=None, _root=None):
+            super(ThiefMis.RoomEaxSection, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._read()
+
+        def _read(self):
+            self.num_items = self._io.read_u4le()
+            self.items = []
+            for i in range(self.num_items):
+                self.items.append(self._io.read_u4le())
+
+
+
+        def _fetch_instances(self):
+            pass
+            for i in range(len(self.items)):
+                pass
+
+
+
     class S2vec3(KaitaiStruct):
         def __init__(self, _io, _parent=None, _root=None):
             super(ThiefMis.S2vec3, self).__init__(_io)
@@ -927,7 +1085,22 @@ class ThiefMis(KaitaiStruct):
             if self.name[0:2] != u"P$":
                 pass
                 _on = self.name
-                if _on == u"TXLIST":
+                if _on == u"FAMILY":
+                    pass
+                    self._raw_content = self._io.read_bytes(self.size)
+                    _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
+                    self.content = ThiefMis.FamilySection(_io__raw_content, self, self._root)
+                elif _on == u"OBJ_MAP":
+                    pass
+                    self._raw_content = self._io.read_bytes(self.size)
+                    _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
+                    self.content = ThiefMis.ObjectMapSection(_io__raw_content, self, self._root)
+                elif _on == u"ROOM_EAX":
+                    pass
+                    self._raw_content = self._io.read_bytes(self.size)
+                    _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
+                    self.content = ThiefMis.RoomEaxSection(_io__raw_content, self, self._root)
+                elif _on == u"TXLIST":
                     pass
                     self._raw_content = self._io.read_bytes(self.size)
                     _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
@@ -936,7 +1109,12 @@ class ThiefMis(KaitaiStruct):
                     pass
                     self._raw_content = self._io.read_bytes(self.size)
                     _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
-                    self.content = ThiefMis.WrSection(_io__raw_content, self, self._root)
+                    self.content = ThiefMis.WrSection(False, _io__raw_content, self, self._root)
+                elif _on == u"WRRGB":
+                    pass
+                    self._raw_content = self._io.read_bytes(self.size)
+                    _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
+                    self.content = ThiefMis.WrSection(True, _io__raw_content, self, self._root)
                 else:
                     pass
                     self.content = self._io.read_bytes(self.size)
@@ -953,10 +1131,22 @@ class ThiefMis(KaitaiStruct):
             if self.name[0:2] != u"P$":
                 pass
                 _on = self.name
-                if _on == u"TXLIST":
+                if _on == u"FAMILY":
+                    pass
+                    self.content._fetch_instances()
+                elif _on == u"OBJ_MAP":
+                    pass
+                    self.content._fetch_instances()
+                elif _on == u"ROOM_EAX":
+                    pass
+                    self.content._fetch_instances()
+                elif _on == u"TXLIST":
                     pass
                     self.content._fetch_instances()
                 elif _on == u"WR":
+                    pass
+                    self.content._fetch_instances()
+                elif _on == u"WRRGB":
                     pass
                     self.content._fetch_instances()
                 else:
@@ -1132,10 +1322,11 @@ class ThiefMis(KaitaiStruct):
 
 
     class WrSection(KaitaiStruct):
-        def __init__(self, _io, _parent=None, _root=None):
+        def __init__(self, is_rgb, _io, _parent=None, _root=None):
             super(ThiefMis.WrSection, self).__init__(_io)
             self._parent = _parent
             self._root = _root
+            self.is_rgb = is_rgb
             self._read()
 
         def _read(self):
@@ -1143,7 +1334,7 @@ class ThiefMis(KaitaiStruct):
             self.num_cells = self._io.read_u4le()
             self.cells = []
             for i in range(self.num_cells):
-                self.cells.append(ThiefMis.Cell(self._io, self, self._root))
+                self.cells.append(ThiefMis.Cell(self.is_rgb, self._io, self, self._root))
 
 
 

@@ -79,7 +79,69 @@ types:
             '"WR"': wr_section(false)
             '"WRRGB"': wr_section(true)
             '"TXLIST"': tx_list_section
+            '"ROOM_EAX"': room_eax_section
+            '"FAMILY"': family_section
+            '"OBJ_MAP"': object_map_section
+            #'"MultiBrush"': multibrush_section
         size: size
+  ai_section:
+    seq:
+      - id: num_values
+        type: u4
+      - id: fields
+        type: ai_field
+        repeat: expr
+        repeat-expr: num_values
+      - id: unknown
+        type: u4
+  ai_field:
+    seq:
+      - id: str
+        type: varstr
+      - id: unknown
+        size: 20
+  family_section:
+    seq:
+      - id: string_size
+        type: u4
+      - id: num_strings
+        type: u4
+      - id: str
+        type: str
+        size: string_size
+        encoding: ASCII
+        terminator: 0
+        repeat: expr
+        repeat-expr: num_strings
+  room_eax_section:
+    seq:
+      - id: num_items
+        type: u4
+      - id: items
+        type: u4
+        repeat: expr
+        repeat-expr: num_items
+  multibrush_section:
+    seq:
+      - id: len
+        type: u4
+      - id: a
+        type: varstr
+      - id: b
+        type: u4
+      - id: c
+        type: varstr
+  object_map_section:
+    seq:
+      - id: objects
+        type: obj
+        repeat: eos
+  obj:
+    seq:
+      - id: id
+        type: s4
+      - id: name
+        type: varstr
   property_section:
     params:
       - id: name
