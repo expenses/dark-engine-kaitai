@@ -41,10 +41,12 @@ UsdGeom.SetStageMetersPerUnit(stage, 1.0)
 def vec_to_list(vec):
     return np.array((vec.x, vec.y, vec.z))
 
+
 def ang_to_np(angle):
     # https://github.com/dima424658/darkengine/blob/4aa92d74e727a503954eb01914f69b3997324fc3/libsrc/matrix/mxang.h#L17
     ang_pi = 0x8000
     return vec_to_list(position.facing) * 180 / ang_pi
+
 
 for id, object in objects.items():
     if not "Position" in object:
@@ -72,13 +74,13 @@ for id, object in objects.items():
             s = object["Spotlight"]
             shaping = UsdLux.ShapingAPI.Apply(prim.GetPrim())
             shaping.CreateShapingConeAngleAttr(s.outer)
-            shaping.CreateShapingConeSoftnessAttr((s.outer-s.inner)/s.outer)
+            shaping.CreateShapingConeSoftnessAttr((s.outer - s.inner) / s.outer)
             del object["Spotlight"]
         if "LightColo" in object:
             c = object["LightColo"]
             prim.CreateColorAttr(colorsys.hsv_to_rgb(c.hue, c.saturation, 1))
             del object["LightColo"]
-        if list(ang_to_np(position.facing)) != [0,0,0]:
+        if list(ang_to_np(position.facing)) != [0, 0, 0]:
             print(id)
     else:
         # continue
@@ -248,5 +250,5 @@ for i, cell in enumerate(wr_section.cells):
             vertices.append(vec_to_list(p))
         num_vertices.append(poly.num_vertices)
 
-#print(wr_section._parent.version.major, wr_section._parent.version.minor)
+# print(wr_section._parent.version.major, wr_section._parent.version.minor)
 stage.Save()
