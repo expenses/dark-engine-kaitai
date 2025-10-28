@@ -3,6 +3,7 @@ from pcx import Pcx
 import sys
 import numpy as np
 import os
+import colorsys
 from pxr import Usd, UsdGeom, UsdLux, Sdf, UsdShade, Gf
 
 file = ThiefMis.from_file(sys.argv[1])
@@ -15,6 +16,12 @@ objects = {}
 
 for i, entry in enumerate(file.entries):
     section = entry.section
+    if (
+        not section.name.startswith("AI_")
+        and not section.name.startswith("L$")
+        and not section.name.startswith("LD$")
+    ):
+        print(i, section.name)
     if hasattr(section, "content"):
         if type(section.content) is ThiefMis.WrSection:
             wr_section = section.content
@@ -25,24 +32,24 @@ for i, entry in enumerate(file.entries):
             if not prop.id in objects:
                 objects[prop.id] = {}
             objects[prop.id][section.name[2::]] = prop.value
-        if (
-            len(section.property_section.properties) > 0
-            and type(section.property_section.properties[0].value) is bytes
-        ):
-            print(i, section.name)
 
 stage = Usd.Stage.CreateNew("stage.usdc")
 UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+UsdGeom.SetStageMetersPerUnit(stage, 1.0)
 
 
 def vec_to_list(vec):
     return np.array((vec.x, vec.y, vec.z))
 
+def ang_to_np(angle):
+    # https://github.com/dima424658/darkengine/blob/4aa92d74e727a503954eb01914f69b3997324fc3/libsrc/matrix/mxang.h#L17
+    ang_pi = 0x8000
+    return vec_to_list(position.facing) * 180 / ang_pi
 
 for id, object in objects.items():
     if not "Position" in object:
         continue
-    position = object["Position"].position
+    position = object["Position"]
     for key in list(object.keys()):
         if (
             key.startswith("Phys")
@@ -56,19 +63,28 @@ for id, object in objects.items():
     if "SymName" in object:
         name = object["SymName"].str
     if "Light" in object:
-        if "Spotlight" in object:
-            s = object["Spotlight"]
-            print(s.inner, s.outer, s.distance)
-            del object["Spotlight"]
-        print(object)
         l = object["Light"]
         # print(l.brightness, vec_to_list(l.offset), l.radius)
         prim = UsdLux.SphereLight.Define(stage, f"/lights/light_{id}")
-        prim.CreateIntensityAttr().Set(l.brightness / 100)
+        prim.CreateIntensityAttr(l.brightness)
+        del object["Light"]
+        if "Spotlight" in object:
+            s = object["Spotlight"]
+            shaping = UsdLux.ShapingAPI.Apply(prim.GetPrim())
+            shaping.CreateShapingConeAngleAttr(s.outer)
+            shaping.CreateShapingConeSoftnessAttr((s.outer-s.inner)/s.outer)
+            del object["Spotlight"]
+        if "LightColo" in object:
+            c = object["LightColo"]
+            prim.CreateColorAttr(colorsys.hsv_to_rgb(c.hue, c.saturation, 1))
+            del object["LightColo"]
+        if list(ang_to_np(position.facing)) != [0,0,0]:
+            print(id)
     else:
-        #continue
+        # continue
         prim = UsdGeom.Xform.Define(stage, f"/objects/object_{id}")
-    prim.AddTranslateOp().Set(tuple(vec_to_list(position)))
+    prim.AddTranslateOp().Set(tuple(vec_to_list(position.position)))
+    prim.AddRotateXYZOp().Set(tuple(ang_to_np(position.facing)))
     if "Collision" in object:
         del object["Collision"]
     if "Scripts" in object:
@@ -97,27 +113,30 @@ for id, object in objects.items():
 
 images = {}
 fam_dirs = os.listdir("fam")
-fam_dirs = dict((file.lower(), file) for file in fam_dirs)    
+fam_dirs = dict((file.lower(), file) for file in fam_dirs)
 
 for i, texture in enumerate(txlist_section.textures):
     if texture.family_id == 0:
         continue
-    family = txlist_section.families[texture.family_id-1]
+    family = txlist_section.families[texture.family_id - 1]
     family = fam_dirs[family.lower()]
-    
+
     files = os.listdir(f"fam/{family}")
-    files = dict((file.lower(), file) for file in files)  
-    #print(family, texture.name)  
-    path = f"fam/{family}/{files[f"{texture.name.lower()}.pcx"]}"
+    files = dict((file.lower(), file) for file in files)
+    # print(family, texture.name)
+    path = f"fam/{family}/{files[f'{texture.name.lower()}.pcx']}"
     pcx = Pcx.from_file(path)
-    
-    images[i] = (f"fam/{family}/{files[f"{texture.name.lower()}.pcx"][:-4]}.png", (pcx.max_x_position+1, pcx.max_y_position+1))
+
+    images[i] = (
+        f"fam/{family}/{files[f'{texture.name.lower()}.pcx'][:-4]}.png",
+        (pcx.max_x_position + 1, pcx.max_y_position + 1),
+    )
 
 materials = {}
 
 print("Creating materials")
 
-for (i, (filepath, size)) in images.items():
+for i, (filepath, size) in images.items():
     path = f"/materials/material_{i}"
     mat = UsdShade.Material.Define(stage, path)
     shader = UsdShade.Shader.Define(stage, f"{path}/Shader")
@@ -139,7 +158,9 @@ for (i, (filepath, size)) in images.items():
     shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(
         tex.CreateOutput("rgb", Sdf.ValueTypeNames.Color3f)
     )
-    shader.CreateInput("specularColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0.0, 0.0, 0.0))    
+    shader.CreateInput("specularColor", Sdf.ValueTypeNames.Color3f).Set(
+        Gf.Vec3f(0.0, 0.0, 0.0)
+    )
     shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(1.0)
     shader.CreateInput("useSpecularWorkflow", Sdf.ValueTypeNames.Int).Set(1)
 
@@ -148,34 +169,36 @@ for (i, (filepath, size)) in images.items():
     )
     materials[i] = mat
 
+
 def handle(anchor, render_poly, point, image_size):
-    u_scale = 64/image_size[0]
-    v_scale = 64/image_size[1]
+    u_scale = 64 / image_size[0]
+    v_scale = 64 / image_size[1]
     u = vec_to_list(render_poly.tex_u)
     v = vec_to_list(render_poly.tex_v)
-    u2 = np.dot(u,u)
-    v2 = np.dot(v,v)
-    
+    u2 = np.dot(u, u)
+    v2 = np.dot(v, v)
+
     u = u * u_scale / u2
     v = v * v_scale / v2
-    
-    u_base = render_poly.u_base / (16.0*256.0) * u_scale
-    v_base = render_poly.v_base / (16.0*256.0) * v_scale
-    #print(render_poly.u_base/4096, render_poly.v_base/4096)
-    
+
+    u_base = render_poly.u_base / (16.0 * 256.0) * u_scale
+    v_base = render_poly.v_base / (16.0 * 256.0) * v_scale
+    # print(render_poly.u_base/4096, render_poly.v_base/4096)
+
     delta = vec_to_list(point) - vec_to_list(anchor)
-    
+
     tex = txlist_section.textures[render_poly.texture_id]
-    
+
     if tex.name == "b06":
-        print(render_poly.texture_id)
-        #print(txlist_section.families[tex.])
-        print(render_poly.u_base/4096,render_poly.v_base/4096, u_scale, v_scale)
-    
+        # print(render_poly.texture_id)
+        # print(txlist_section.families[tex.])
+        print(render_poly.u_base / 4096, render_poly.v_base / 4096, u_scale, v_scale)
+
     return [
-        (np.dot(delta, u) + render_poly.u_base/4096),
-        1.0-(np.dot(delta, v) + render_poly.v_base/4096),
+        (np.dot(delta, u) + render_poly.u_base / 4096),
+        1.0 - (np.dot(delta, v) + render_poly.v_base / 4096),
     ]
+
 
 indices = []
 num_vertices = []
@@ -214,14 +237,16 @@ for i, cell in enumerate(wr_section.cells):
                 vertices = []
                 uvs = []
             last_texture_id = render_poly.texture_id
+        if last_texture_id == 0:
+            continue
         image_size = images[last_texture_id][1]
         anchor = cell.vertices[render_poly.texture_anchor]
-        for i in cell.indices[index:index+poly.num_vertices]:
+        for i in cell.indices[index : index + poly.num_vertices]:
             p = cell.vertices[i]
             uvs.append(handle(anchor, render_poly, p, image_size))
             indices.append(len(vertices))
             vertices.append(vec_to_list(p))
         num_vertices.append(poly.num_vertices)
 
-print(wr_section._parent.version.major, wr_section._parent.version.minor)
+#print(wr_section._parent.version.major, wr_section._parent.version.minor)
 stage.Save()

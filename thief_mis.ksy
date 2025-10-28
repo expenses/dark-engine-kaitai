@@ -76,7 +76,8 @@ types:
         type:
           switch-on: name
           cases:
-            '"WR"': wr_section
+            '"WR"': wr_section(false)
+            '"WRRGB"': wr_section(true)
             '"TXLIST"': tx_list_section
         size: size
   property_section:
@@ -144,7 +145,7 @@ types:
       - id: offset
         type: vec3
       - id: unknown2
-        contents: [0x0,0x0, 0x0, 0x0]
+        size: 4
       - id: cellindex
         type: s2
       - id: hitcells
@@ -356,16 +357,22 @@ types:
         encoding: ASCII
         terminator: 0
   wr_section:
+    params:
+      - id: is_rgb
+        type: bool
     seq:
       - id: len_cells
         type: u4
       - id: num_cells
         type: u4
       - id: cells
-        type: cell
+        type: cell(is_rgb)
         repeat: expr
         repeat-expr: num_cells
   cell:
+    params:
+      - id: is_rgb
+        type: bool
     seq:
       - id: header
         type: cell_header
@@ -400,7 +407,7 @@ types:
         repeat: expr
         repeat-expr: header.num_render_polys
       - id: lightmaps
-        type: lightmap(light_list[_index])
+        type: lightmap(light_list[_index], is_rgb)
         repeat: expr
         repeat-expr: header.num_render_polys
       - id: num_light_indices
@@ -413,11 +420,17 @@ types:
     params:
       - id: light
         type: lightmap_info
+      - id: is_rgb
+        type: bool
     seq:
       - id: num_lights
         type: popcount(light.anim_light_bitmask)
       - id: data
-        type: u1
+        type:
+          switch-on: is_rgb
+          cases:
+            true: u2
+            false: u1
         repeat: expr
         repeat-expr: light.width * light.height * (1 + num_lights.c)
 
