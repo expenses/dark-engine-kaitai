@@ -25,24 +25,15 @@ class ThiefMis(KaitaiStruct):
     def _read(self):
         self.offset = self._io.read_u4le()
         self.version = ThiefMis.Version(self._io, self, self._root)
-        self.unused = self._io.read_bytes(256)
-        self.magic = self._io.read_bytes(4)
-        if not self.magic == b"\xDE\xAD\xBE\xEF":
-            raise kaitaistruct.ValidationNotEqualError(b"\xDE\xAD\xBE\xEF", self.magic, self._io, u"/seq/3")
-        self.contents = self._io.read_bytes(self.offset - self._io.pos())
-        self.num_entries = self._io.read_u4le()
-        self.entries = []
-        for i in range(self.num_entries):
-            self.entries.append(ThiefMis.Entry(self._io, self, self._root))
-
 
 
     def _fetch_instances(self):
         pass
         self.version._fetch_instances()
-        for i in range(len(self.entries)):
+        _ = self.toc
+        if hasattr(self, '_m_toc'):
             pass
-            self.entries[i]._fetch_instances()
+            self._m_toc._fetch_instances()
 
 
     class AiField(KaitaiStruct):
@@ -70,9 +61,9 @@ class ThiefMis(KaitaiStruct):
             self._read()
 
         def _read(self):
-            self.num_values = self._io.read_u4le()
+            self.num_fields = self._io.read_u4le()
             self.fields = []
-            for i in range(self.num_values):
+            for i in range(self.num_fields):
                 self.fields.append(ThiefMis.AiField(self._io, self, self._root))
 
             self.unknown = self._io.read_u4le()
@@ -296,6 +287,17 @@ class ThiefMis(KaitaiStruct):
 
 
         @property
+        def properties(self):
+            if hasattr(self, '_m_properties'):
+                return self._m_properties
+
+            if self.name[0:2] == u"P$":
+                pass
+                self._m_properties = self.section.property_content.properties
+
+            return getattr(self, '_m_properties', None)
+
+        @property
         def section(self):
             if hasattr(self, '_m_section'):
                 return self._m_section
@@ -306,6 +308,14 @@ class ThiefMis(KaitaiStruct):
             self._m_section = ThiefMis.Section(self.size, io, self, self._root)
             io.seek(_pos)
             return getattr(self, '_m_section', None)
+
+        @property
+        def version(self):
+            if hasattr(self, '_m_version'):
+                return self._m_version
+
+            self._m_version = self.section.version
+            return getattr(self, '_m_version', None)
 
 
     class ExtraLightProperty(KaitaiStruct):
@@ -334,15 +344,15 @@ class ThiefMis(KaitaiStruct):
         def _read(self):
             self.string_size = self._io.read_u4le()
             self.num_strings = self._io.read_u4le()
-            self.str = []
+            self.strings = []
             for i in range(self.num_strings):
-                self.str.append((KaitaiStream.bytes_terminate(self._io.read_bytes(self.string_size), 0, False)).decode(u"ASCII"))
+                self.strings.append((KaitaiStream.bytes_terminate(self._io.read_bytes(self.string_size), 0, False)).decode(u"ASCII"))
 
 
 
         def _fetch_instances(self):
             pass
-            for i in range(len(self.str)):
+            for i in range(len(self.strings)):
                 pass
 
 
@@ -783,6 +793,11 @@ class ThiefMis(KaitaiStruct):
                 self._raw_value = self._io.read_bytes(self.size)
                 _io__raw_value = KaitaiStream(BytesIO(self._raw_value))
                 self.value = ThiefMis.ExtraLightProperty(_io__raw_value, self, self._root)
+            elif _on == u"HackText":
+                pass
+                self._raw_value = self._io.read_bytes(self.size)
+                _io__raw_value = KaitaiStream(BytesIO(self._raw_value))
+                self.value = ThiefMis.Varstr(_io__raw_value, self, self._root)
             elif _on == u"HasRefs":
                 pass
                 self.value = self._io.read_bits_int_be(32)
@@ -830,9 +845,24 @@ class ThiefMis(KaitaiStruct):
                 self._raw_value = self._io.read_bytes(self.size)
                 _io__raw_value = KaitaiStream(BytesIO(self._raw_value))
                 self.value = ThiefMis.PositionProperty(_io__raw_value, self, self._root)
+            elif _on == u"QBName":
+                pass
+                self._raw_value = self._io.read_bytes(self.size)
+                _io__raw_value = KaitaiStream(BytesIO(self._raw_value))
+                self.value = ThiefMis.Varstr(_io__raw_value, self, self._root)
             elif _on == u"RenderTyp":
                 pass
                 self.value = self._io.read_u4le()
+            elif _on == u"RepConten":
+                pass
+                self._raw_value = self._io.read_bytes(self.size)
+                _io__raw_value = KaitaiStream(BytesIO(self._raw_value))
+                self.value = ThiefMis.RepContentProperty(_io__raw_value, self, self._root)
+            elif _on == u"RepHacked":
+                pass
+                self._raw_value = self._io.read_bytes(self.size)
+                _io__raw_value = KaitaiStream(BytesIO(self._raw_value))
+                self.value = ThiefMis.RepContentProperty(_io__raw_value, self, self._root)
             elif _on == u"Scale":
                 pass
                 self._raw_value = self._io.read_bytes(self.size)
@@ -857,6 +887,11 @@ class ThiefMis(KaitaiStruct):
                 pass
                 self.value = self._io.read_s4le()
             elif _on == u"SymName":
+                pass
+                self._raw_value = self._io.read_bytes(self.size)
+                _io__raw_value = KaitaiStream(BytesIO(self._raw_value))
+                self.value = ThiefMis.Varstr(_io__raw_value, self, self._root)
+            elif _on == u"UseMsg":
                 pass
                 self._raw_value = self._io.read_bytes(self.size)
                 _io__raw_value = KaitaiStream(BytesIO(self._raw_value))
@@ -897,6 +932,9 @@ class ThiefMis(KaitaiStruct):
             elif _on == u"ExtraLigh":
                 pass
                 self.value._fetch_instances()
+            elif _on == u"HackText":
+                pass
+                self.value._fetch_instances()
             elif _on == u"HasRefs":
                 pass
             elif _on == u"HitPoints":
@@ -926,8 +964,17 @@ class ThiefMis(KaitaiStruct):
             elif _on == u"Position":
                 pass
                 self.value._fetch_instances()
+            elif _on == u"QBName":
+                pass
+                self.value._fetch_instances()
             elif _on == u"RenderTyp":
                 pass
+            elif _on == u"RepConten":
+                pass
+                self.value._fetch_instances()
+            elif _on == u"RepHacked":
+                pass
+                self.value._fetch_instances()
             elif _on == u"Scale":
                 pass
                 self.value._fetch_instances()
@@ -943,6 +990,9 @@ class ThiefMis(KaitaiStruct):
             elif _on == u"StackCoun":
                 pass
             elif _on == u"SymName":
+                pass
+                self.value._fetch_instances()
+            elif _on == u"UseMsg":
                 pass
                 self.value._fetch_instances()
             elif _on == u"WaterColo":
@@ -1001,6 +1051,27 @@ class ThiefMis(KaitaiStruct):
             self.tex_u._fetch_instances()
             self.tex_v._fetch_instances()
             self.center._fetch_instances()
+
+
+    class RepContentProperty(KaitaiStruct):
+        def __init__(self, _io, _parent=None, _root=None):
+            super(ThiefMis.RepContentProperty, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._read()
+
+        def _read(self):
+            self.name = []
+            for i in range(6):
+                self.name.append((KaitaiStream.bytes_terminate(self._io.read_bytes(64), 0, False)).decode(u"ASCII"))
+
+
+
+        def _fetch_instances(self):
+            pass
+            for i in range(len(self.name)):
+                pass
+
 
 
     class RoomEaxSection(KaitaiStruct):
@@ -1065,69 +1136,65 @@ class ThiefMis(KaitaiStruct):
 
 
     class Section(KaitaiStruct):
-        def __init__(self, size, _io, _parent=None, _root=None):
+        def __init__(self, content_size, _io, _parent=None, _root=None):
             super(ThiefMis.Section, self).__init__(_io)
             self._parent = _parent
             self._root = _root
-            self.size = size
+            self.content_size = content_size
             self._read()
 
         def _read(self):
             self.name = (KaitaiStream.bytes_terminate(self._io.read_bytes(12), 0, False)).decode(u"ASCII")
             self.version = ThiefMis.Version(self._io, self, self._root)
             self.pad = self._io.read_u4le()
-            if self.name[0:2] == u"P$":
-                pass
-                self._raw_property_section = self._io.read_bytes(self.size)
-                _io__raw_property_section = KaitaiStream(BytesIO(self._raw_property_section))
-                self.property_section = ThiefMis.PropertySection(self.name[2:12], _io__raw_property_section, self, self._root)
-
             if self.name[0:2] != u"P$":
                 pass
                 _on = self.name
                 if _on == u"FAMILY":
                     pass
-                    self._raw_content = self._io.read_bytes(self.size)
+                    self._raw_content = self._io.read_bytes(self.content_size)
                     _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
                     self.content = ThiefMis.FamilySection(_io__raw_content, self, self._root)
                 elif _on == u"OBJ_MAP":
                     pass
-                    self._raw_content = self._io.read_bytes(self.size)
+                    self._raw_content = self._io.read_bytes(self.content_size)
                     _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
                     self.content = ThiefMis.ObjectMapSection(_io__raw_content, self, self._root)
                 elif _on == u"ROOM_EAX":
                     pass
-                    self._raw_content = self._io.read_bytes(self.size)
+                    self._raw_content = self._io.read_bytes(self.content_size)
                     _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
                     self.content = ThiefMis.RoomEaxSection(_io__raw_content, self, self._root)
                 elif _on == u"TXLIST":
                     pass
-                    self._raw_content = self._io.read_bytes(self.size)
+                    self._raw_content = self._io.read_bytes(self.content_size)
                     _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
                     self.content = ThiefMis.TxListSection(_io__raw_content, self, self._root)
                 elif _on == u"WR":
                     pass
-                    self._raw_content = self._io.read_bytes(self.size)
+                    self._raw_content = self._io.read_bytes(self.content_size)
                     _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
                     self.content = ThiefMis.WrSection(False, _io__raw_content, self, self._root)
                 elif _on == u"WRRGB":
                     pass
-                    self._raw_content = self._io.read_bytes(self.size)
+                    self._raw_content = self._io.read_bytes(self.content_size)
                     _io__raw_content = KaitaiStream(BytesIO(self._raw_content))
                     self.content = ThiefMis.WrSection(True, _io__raw_content, self, self._root)
                 else:
                     pass
-                    self.content = self._io.read_bytes(self.size)
+                    self.content = self._io.read_bytes(self.content_size)
+
+            if self.name[0:2] == u"P$":
+                pass
+                self._raw_property_content = self._io.read_bytes(self.content_size)
+                _io__raw_property_content = KaitaiStream(BytesIO(self._raw_property_content))
+                self.property_content = ThiefMis.PropertySection(self.name[2:12], _io__raw_property_content, self, self._root)
 
 
 
         def _fetch_instances(self):
             pass
             self.version._fetch_instances()
-            if self.name[0:2] == u"P$":
-                pass
-                self.property_section._fetch_instances()
-
             if self.name[0:2] != u"P$":
                 pass
                 _on = self.name
@@ -1151,6 +1218,10 @@ class ThiefMis(KaitaiStruct):
                     self.content._fetch_instances()
                 else:
                     pass
+
+            if self.name[0:2] == u"P$":
+                pass
+                self.property_content._fetch_instances()
 
 
 
@@ -1217,6 +1288,29 @@ class ThiefMis(KaitaiStruct):
 
         def _fetch_instances(self):
             pass
+
+
+    class Toc(KaitaiStruct):
+        def __init__(self, _io, _parent=None, _root=None):
+            super(ThiefMis.Toc, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._read()
+
+        def _read(self):
+            self.num_entries = self._io.read_u4le()
+            self.entries = []
+            for i in range(self.num_entries):
+                self.entries.append(ThiefMis.Entry(self._io, self, self._root))
+
+
+
+        def _fetch_instances(self):
+            pass
+            for i in range(len(self.entries)):
+                pass
+                self.entries[i]._fetch_instances()
+
 
 
     class TxListSection(KaitaiStruct):
@@ -1345,5 +1439,24 @@ class ThiefMis(KaitaiStruct):
                 self.cells[i]._fetch_instances()
 
 
+
+    @property
+    def entries(self):
+        if hasattr(self, '_m_entries'):
+            return self._m_entries
+
+        self._m_entries = self.toc.entries
+        return getattr(self, '_m_entries', None)
+
+    @property
+    def toc(self):
+        if hasattr(self, '_m_toc'):
+            return self._m_toc
+
+        _pos = self._io.pos()
+        self._io.seek(self.offset)
+        self._m_toc = ThiefMis.Toc(self._io, self, self._root)
+        self._io.seek(_pos)
+        return getattr(self, '_m_toc', None)
 
 
