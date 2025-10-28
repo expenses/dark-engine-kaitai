@@ -1,7 +1,9 @@
 from thief_mis import ThiefMis
+from pcx import Pcx
 import sys
 import numpy as np
-from pxr import Usd, UsdGeom, UsdLux, Sdf, UsdShade
+import os
+from pxr import Usd, UsdGeom, UsdLux, Sdf, UsdShade, Gf
 
 file = ThiefMis.from_file(sys.argv[1])
 
@@ -64,6 +66,7 @@ for id, object in objects.items():
         prim = UsdLux.SphereLight.Define(stage, f"/lights/light_{id}")
         prim.CreateIntensityAttr().Set(l.brightness / 100)
     else:
+        #continue
         prim = UsdGeom.Xform.Define(stage, f"/objects/object_{id}")
     prim.AddTranslateOp().Set(tuple(vec_to_list(position)))
     if "Collision" in object:
@@ -92,8 +95,30 @@ for id, object in objects.items():
         xform.AddTranslateOp().Set(vec_to_list(x.value.position))
     """
 
+images = {}
+fam_dirs = os.listdir("fam")
+fam_dirs = dict((file.lower(), file) for file in fam_dirs)    
 
-def add_material(mesh, path, filename):
+for i, texture in enumerate(txlist_section.textures):
+    if texture.family_id == 0:
+        continue
+    family = txlist_section.families[texture.family_id-1]
+    family = fam_dirs[family.lower()]
+    
+    files = os.listdir(f"fam/{family}")
+    files = dict((file.lower(), file) for file in files)  
+    #print(family, texture.name)  
+    path = f"fam/{family}/{files[f"{texture.name.lower()}.pcx"]}"
+    pcx = Pcx.from_file(path)
+    
+    images[i] = (f"fam/{family}/{files[f"{texture.name.lower()}.pcx"][:-4]}.png", (pcx.max_x_position+1, pcx.max_y_position+1))
+
+materials = {}
+
+print("Creating materials")
+
+for (i, (filepath, size)) in images.items():
+    path = f"/materials/material_{i}"
     mat = UsdShade.Material.Define(stage, path)
     shader = UsdShade.Shader.Define(stage, f"{path}/Shader")
     shader.CreateIdAttr("UsdPreviewSurface")
@@ -104,7 +129,7 @@ def add_material(mesh, path, filename):
 
     tex = UsdShade.Shader.Define(stage, f"{path}/Texture")
     tex.CreateIdAttr("UsdUVTexture")
-    tex.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(filename)
+    tex.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(filepath)
     tex.CreateInput("st", Sdf.ValueTypeNames.TexCoord2f).ConnectToSource(
         st.CreateOutput("result", Sdf.ValueTypeNames.TexCoord2f)
     )
@@ -114,16 +139,18 @@ def add_material(mesh, path, filename):
     shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(
         tex.CreateOutput("rgb", Sdf.ValueTypeNames.Color3f)
     )
+    shader.CreateInput("specularColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0.0, 0.0, 0.0))    
+    shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(1.0)
+    shader.CreateInput("useSpecularWorkflow", Sdf.ValueTypeNames.Int).Set(1)
+
     mat.CreateSurfaceOutput().ConnectToSource(
         shader.CreateOutput("surface", Sdf.ValueTypeNames.Color3f)
     )
-    UsdShade.MaterialBindingAPI(mesh).Bind(mat)
+    materials[i] = mat
 
-
-def handle(anchor, render_poly, point):
-    texture_size = 128
-    u_scale = 64/texture_size
-    v_scale = 64/texture_size
+def handle(anchor, render_poly, point, image_size):
+    u_scale = 64/image_size[0]
+    v_scale = 64/image_size[1]
     u = vec_to_list(render_poly.tex_u)
     v = vec_to_list(render_poly.tex_v)
     u2 = np.dot(u,u)
@@ -134,14 +161,21 @@ def handle(anchor, render_poly, point):
     
     u_base = render_poly.u_base / (16.0*256.0) * u_scale
     v_base = render_poly.v_base / (16.0*256.0) * v_scale
+    #print(render_poly.u_base/4096, render_poly.v_base/4096)
     
     delta = vec_to_list(point) - vec_to_list(anchor)
     
+    tex = txlist_section.textures[render_poly.texture_id]
+    
+    if tex.name == "b06":
+        print(render_poly.texture_id)
+        #print(txlist_section.families[tex.])
+        print(render_poly.u_base/4096,render_poly.v_base/4096, u_scale, v_scale)
+    
     return [
-        (np.dot(delta, u) + u_base),
-        (np.dot(delta, v) + v_base),
+        (np.dot(delta, u) + render_poly.u_base/4096),
+        1.0-(np.dot(delta, v) + render_poly.v_base/4096),
     ]
-
 
 indices = []
 num_vertices = []
@@ -150,28 +184,7 @@ uvs = []
 last_texture_id = None
 num_meshes = 0
 
-
-def compute_uv(base, U, V, p, u_base, v_base):
-    d = p - base
-
-    # Compute dot products
-    UU = np.dot(U, U)
-    VV = np.dot(V, V)
-    UV = np.dot(U, V)
-    dU = np.dot(d, U)
-    dV = np.dot(d, V)
-
-    # Determinant
-    det = UU * VV - UV * UV
-
-    # Solve for Δu and Δv
-    du = (dU * VV - dV * UV) / det
-    dv = (dV * UU - dU * UV) / det
-
-    # Compute u, v
-    u = u_base + du
-    v = v_base + dv
-    return u, v
+print("Creating meshes")
 
 for i, cell in enumerate(wr_section.cells):
     offset = 0
@@ -188,9 +201,7 @@ for i, cell in enumerate(wr_section.cells):
                 family = txlist_section.families[tex.family_id - 1]
                 # print(tex,family)
                 prim = UsdGeom.Mesh.Define(stage, f"/cells/mesh_{num_meshes}")
-                add_material(
-                    prim, f"/cells/mesh_{num_meshes}/mat", f"fam/{tex.name}.png"
-                )
+                UsdShade.MaterialBindingAPI(prim).Bind(materials[last_texture_id])
                 prim.CreateFaceVertexIndicesAttr().Set(indices)
                 prim.CreateFaceVertexCountsAttr().Set(num_vertices)
                 prim.CreatePointsAttr().Set(vertices)
@@ -203,24 +214,14 @@ for i, cell in enumerate(wr_section.cells):
                 vertices = []
                 uvs = []
             last_texture_id = render_poly.texture_id
-        texture = txlist_section.textures[render_poly.texture_id]
-        texture_family = txlist_section.families[texture.family_id - 1]
+        image_size = images[last_texture_id][1]
         anchor = cell.vertices[render_poly.texture_anchor]
-        for sub_offset in range(poly.num_vertices - 2):
-            a = cell.vertices[cell.indices[index]]
-            b = cell.vertices[cell.indices[index + sub_offset + 1]]
-            c = cell.vertices[cell.indices[index + sub_offset + 2]]
-            uvs.append(handle(anchor, render_poly, a))
-            uvs.append(handle(anchor, render_poly, b))
-            uvs.append(handle(anchor, render_poly, c))
+        for i in cell.indices[index:index+poly.num_vertices]:
+            p = cell.vertices[i]
+            uvs.append(handle(anchor, render_poly, p, image_size))
             indices.append(len(vertices))
-            vertices.append(vec_to_list(a))
-            indices.append(len(vertices))
-            vertices.append(vec_to_list(b))
-            indices.append(len(vertices))
-            vertices.append(vec_to_list(c))
-            num_vertices.append(3)
-        # print(max_index, len(cell.vertices))
+            vertices.append(vec_to_list(p))
+        num_vertices.append(poly.num_vertices)
 
 print(wr_section._parent.version.major, wr_section._parent.version.minor)
 stage.Save()
