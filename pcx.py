@@ -85,8 +85,6 @@ class Pcx(KaitaiStruct):
             self.vdpi = self._io.read_u2le()
             self.palette_16 = self._io.read_bytes(48)
             self.reserved = self._io.read_bytes(1)
-            if not self.reserved == b"\x00":
-                raise kaitaistruct.ValidationNotEqualError(b"\x00", self.reserved, self._io, u"/types/header/seq/11")
             self.num_planes = self._io.read_u1()
             self.bytes_per_line = self._io.read_u2le()
             self.palette_info = self._io.read_u2le()

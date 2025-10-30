@@ -150,11 +150,11 @@ class ThiefMis(KaitaiStruct):
 
             self.polys = []
             for i in range(self.header.num_polys):
-                self.polys.append(ThiefMis.Poly(self._io, self, self._root))
+                self.polys.append(ThiefMis.Poly((self.polys[-1].end_offset if len(self.polys) != 0 else 0), self._io, self, self._root))
 
             self.render_polys = []
             for i in range(self.header.num_render_polys):
-                self.render_polys.append(ThiefMis.RenderPoly(self._io, self, self._root))
+                self.render_polys.append(ThiefMis.RenderPoly(i, self._io, self, self._root))
 
             self.num_indices = self._io.read_u4le()
             self.indices = []
@@ -287,15 +287,34 @@ class ThiefMis(KaitaiStruct):
 
 
         @property
+        def content(self):
+            if hasattr(self, '_m_content'):
+                return self._m_content
+
+            if self.section.is_property == False:
+                pass
+                self._m_content = self.section.content
+
+            return getattr(self, '_m_content', None)
+
+        @property
         def properties(self):
             if hasattr(self, '_m_properties'):
                 return self._m_properties
 
-            if self.name[0:2] == u"P$":
+            if self.section.is_property:
                 pass
                 self._m_properties = self.section.property_content.properties
 
             return getattr(self, '_m_properties', None)
+
+        @property
+        def property_name(self):
+            if hasattr(self, '_m_property_name'):
+                return self._m_property_name
+
+            self._m_property_name = self.section.property_name
+            return getattr(self, '_m_property_name', None)
 
         @property
         def section(self):
@@ -627,10 +646,11 @@ class ThiefMis(KaitaiStruct):
 
 
     class Poly(KaitaiStruct):
-        def __init__(self, _io, _parent=None, _root=None):
+        def __init__(self, offset, _io, _parent=None, _root=None):
             super(ThiefMis.Poly, self).__init__(_io)
             self._parent = _parent
             self._root = _root
+            self.offset = offset
             self._read()
 
         def _read(self):
@@ -645,6 +665,14 @@ class ThiefMis(KaitaiStruct):
 
         def _fetch_instances(self):
             pass
+
+        @property
+        def end_offset(self):
+            if hasattr(self, '_m_end_offset'):
+                return self._m_end_offset
+
+            self._m_end_offset = self.offset + self.num_vertices
+            return getattr(self, '_m_end_offset', None)
 
 
     class Popcount(KaitaiStruct):
@@ -1028,10 +1056,11 @@ class ThiefMis(KaitaiStruct):
 
 
     class RenderPoly(KaitaiStruct):
-        def __init__(self, _io, _parent=None, _root=None):
+        def __init__(self, poly_index, _io, _parent=None, _root=None):
             super(ThiefMis.RenderPoly, self).__init__(_io)
             self._parent = _parent
             self._root = _root
+            self.poly_index = poly_index
             self._read()
 
         def _read(self):
@@ -1051,6 +1080,22 @@ class ThiefMis(KaitaiStruct):
             self.tex_u._fetch_instances()
             self.tex_v._fetch_instances()
             self.center._fetch_instances()
+
+        @property
+        def anchor_vertex(self):
+            if hasattr(self, '_m_anchor_vertex'):
+                return self._m_anchor_vertex
+
+            self._m_anchor_vertex = self._parent.vertices[self.texture_anchor]
+            return getattr(self, '_m_anchor_vertex', None)
+
+        @property
+        def poly(self):
+            if hasattr(self, '_m_poly'):
+                return self._m_poly
+
+            self._m_poly = self._parent.polys[self.poly_index]
+            return getattr(self, '_m_poly', None)
 
 
     class RepContentProperty(KaitaiStruct):
@@ -1147,7 +1192,7 @@ class ThiefMis(KaitaiStruct):
             self.name = (KaitaiStream.bytes_terminate(self._io.read_bytes(12), 0, False)).decode(u"ASCII")
             self.version = ThiefMis.Version(self._io, self, self._root)
             self.pad = self._io.read_u4le()
-            if self.name[0:2] != u"P$":
+            if self.is_property == False:
                 pass
                 _on = self.name
                 if _on == u"FAMILY":
@@ -1184,18 +1229,18 @@ class ThiefMis(KaitaiStruct):
                     pass
                     self.content = self._io.read_bytes(self.content_size)
 
-            if self.name[0:2] == u"P$":
+            if self.is_property:
                 pass
                 self._raw_property_content = self._io.read_bytes(self.content_size)
                 _io__raw_property_content = KaitaiStream(BytesIO(self._raw_property_content))
-                self.property_content = ThiefMis.PropertySection(self.name[2:12], _io__raw_property_content, self, self._root)
+                self.property_content = ThiefMis.PropertySection(self.property_name, _io__raw_property_content, self, self._root)
 
 
 
         def _fetch_instances(self):
             pass
             self.version._fetch_instances()
-            if self.name[0:2] != u"P$":
+            if self.is_property == False:
                 pass
                 _on = self.name
                 if _on == u"FAMILY":
@@ -1219,10 +1264,29 @@ class ThiefMis(KaitaiStruct):
                 else:
                     pass
 
-            if self.name[0:2] == u"P$":
+            if self.is_property:
                 pass
                 self.property_content._fetch_instances()
 
+
+        @property
+        def is_property(self):
+            if hasattr(self, '_m_is_property'):
+                return self._m_is_property
+
+            self._m_is_property = self.name[0:2] == u"P$"
+            return getattr(self, '_m_is_property', None)
+
+        @property
+        def property_name(self):
+            if hasattr(self, '_m_property_name'):
+                return self._m_property_name
+
+            if self.is_property:
+                pass
+                self._m_property_name = self.name[2:12]
+
+            return getattr(self, '_m_property_name', None)
 
 
     class SpeechVoiceProperty(KaitaiStruct):
@@ -1288,6 +1352,17 @@ class ThiefMis(KaitaiStruct):
 
         def _fetch_instances(self):
             pass
+
+        @property
+        def family(self):
+            if hasattr(self, '_m_family'):
+                return self._m_family
+
+            if self.family_id > 0:
+                pass
+                self._m_family = self._parent.families[self.family_id - 1]
+
+            return getattr(self, '_m_family', None)
 
 
     class Toc(KaitaiStruct):

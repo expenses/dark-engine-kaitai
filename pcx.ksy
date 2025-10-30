@@ -77,7 +77,7 @@ types:
       - id: palette_16
         size: 48
       - id: reserved
-        contents: [0]
+        size: 1
       - id: num_planes
         type: u1
       - id: bytes_per_line

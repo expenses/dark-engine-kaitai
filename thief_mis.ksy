@@ -16,7 +16,6 @@ instances:
     type: toc
   entries:
     value: toc.entries
-  
 
 types:
   toc:
@@ -47,7 +46,12 @@ types:
         value: section.version
       properties:
         value: section.property_content.properties
-        if: name.substring(0,2) == 'P$'
+        if: section.is_property
+      content:
+        value: section.content
+        if: section.is_property == false
+      property_name:
+        value: section.property_name
   str16:
     seq:
       - id: str
@@ -74,7 +78,7 @@ types:
       - id: pad
         type: u4
       - id: content
-        if: name.substring(0,2) != 'P$'
+        if: is_property == false
         type:
           switch-on: name
           cases:
@@ -87,9 +91,15 @@ types:
             #'"MultiBrush"': multibrush_section
         size: content_size
       - id: property_content
-        type: property_section(name.substring(2,12))
-        if: name.substring(0,2) == 'P$'
+        type: property_section(property_name)
+        if: is_property
         size: content_size
+    instances:
+      is_property:
+          value: name.substring(0,2) == 'P$'
+      property_name:
+        value: name.substring(2,12)
+        if: is_property
   ai_section:
     seq:
       - id: num_fields
@@ -427,6 +437,10 @@ types:
         type: strz
         size: 16
         encoding: ASCII
+    instances:
+      family:
+        value: _parent.families[family_id - 1]
+        if: family_id > 0
   wr_section:
     params:
       - id: is_rgb
@@ -452,11 +466,12 @@ types:
         repeat: expr
         repeat-expr: header.num_vertices
       - id: polys
-        type: poly
+        type: |
+          poly(polys.size != 0 ? polys.last.end_offset : 0)
         repeat: expr
         repeat-expr: header.num_polys
       - id: render_polys
-        type: render_poly
+        type: render_poly(_index)
         repeat: expr
         repeat-expr: header.num_render_polys
       - id: num_indices
@@ -530,6 +545,9 @@ types:
       - id: distance
         type: f4
   poly:
+    params:
+      - id: offset
+        type: u4
     seq:
       - id: flags
         type: u1
@@ -545,7 +563,13 @@ types:
         type: u1
       - id: padding
         type: u1
+    instances:
+      end_offset:
+        value: offset + num_vertices
   render_poly:
+    params:
+      - id: poly_index
+        type: u4
     seq:
       - id: tex_u
         type: vec3
@@ -565,6 +589,11 @@ types:
         type: f4
       - id: center
         type: vec3
+    instances:
+      poly:
+        value: _parent.polys[poly_index]
+      anchor_vertex:
+        value: _parent.vertices[texture_anchor]
   cell_header:
     seq:
       - id: num_vertices
